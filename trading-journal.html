@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trading Journal Ultimate Final PRO</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<style>
+body{margin:0;padding:20px;font-family:Segoe UI;background:#121212;color:#eee;}
+h1,h2{text-align:center;color:#0d6efd;margin-bottom:20px;}
+.container{max-width:1200px;margin:auto;}
+.card{background:#1e1e1e;padding:20px;border-radius:10px;margin-bottom:30px;box-shadow:0 5px 15px rgba(0,0,0,.3);}
+input, select, textarea, button{width:100%;padding:10px;margin:5px 0;border-radius:8px;border:none;font-size:16px;background:#2c2c2c;color:#eee;}
+button{background:#0d6efd;color:white;font-weight:bold;cursor:pointer;}
+button:hover{background:#0b5ed7;}
+table{width:100%;border-collapse:collapse;margin-top:15px;}
+table, th, td{border:1px solid #444;}
+th,td{padding:8px;text-align:center;}
+th{background:#0d6efd;color:white;}
+.profit{color:#198754;font-weight:bold;}
+.loss{color:#dc3545;font-weight:bold;}
+.tp{background:#198754;color:#fff;font-weight:bold;}
+.sl{background:#dc3545;color:#fff;font-weight:bold;}
+.warning{background:#ffc107;color:#000;font-weight:bold;}
+#totalProfit,#winRate,#avgProfit,#maxDrawdown{text-align:right;font-weight:bold;margin-top:10px;}
+@media(max-width:768px){
+table,thead,tbody,tr,th,td{display:block;}
+tr{margin-bottom:15px;}
+th{position:sticky;top:0;}
+td{text-align:right;padding-left:50%;position:relative;}
+td::before{position:absolute;left:10px;width:45%;white-space:nowrap;font-weight:bold;content:attr(data-label);text-align:left;}
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+<h1>Trading Journal Ultimate Final PRO Dimas Prianata</h1>
+
+<div class="card">
+<h2>Input / Edit Trading</h2>
+<input type="hidden" id="editIndex">
+<input type="date" id="tanggal">
+<input type="time" id="jamEntry">
+<input type="time" id="jamExit">
+<input type="text" id="pair" placeholder="Pair (misal: EUR/USD)">
+<select id="posisi">
+<option value="Buy">Buy</option>
+<option value="Sell">Sell</option>
+</select>
+<input type="number" id="lot" placeholder="Lot / Volume" step="0.01">
+<input type="number" id="entryPrice" placeholder="Harga Entry">
+<input type="number" id="exitPrice" placeholder="Harga Exit">
+<input type="number" id="sl" placeholder="Stop Loss (SL)">
+<input type="number" id="tp" placeholder="Take Profit (TP)">
+<textarea id="catatan" placeholder="Catatan / Strategi"></textarea>
+<button onclick="simpanTrading()">Simpan Trading</button>
+</div>
+
+<div class="card">
+<h2>Dashboard Statistik</h2>
+<p id="totalProfit">Total Profit: $0</p>
+<p id="winRate">Win Rate: 0%</p>
+<p id="avgProfit">Average Profit per Trade: $0</p>
+<p id="maxDrawdown">Max Drawdown: $0</p>
+</div>
+
+<div class="card">
+<h2>Daftar Trading</h2>
+<label>Filter Pair:</label>
+<input type="text" id="filterPair" oninput="renderTable()">
+<label>Filter Posisi:</label>
+<select id="filterPosisi" onchange="renderTable()">
+<option value="All">Semua</option>
+<option value="Buy">Buy</option>
+<option value="Sell">Sell</option>
+</select>
+<table id="tabelTrading">
+<thead>
+<tr>
+<th>No</th>
+<th>Tanggal</th>
+<th>Jam Entry</th>
+<th>Jam Exit</th>
+<th>Pair</th>
+<th>Posisi</th>
+<th>Lot</th>
+<th>Entry</th>
+<th>Exit</th>
+<th>SL</th>
+<th>TP</th>
+<th>Profit/Loss</th>
+<th>Catatan</th>
+<th>Aksi</th>
+</tr>
+</thead>
+<tbody></tbody>
+</table>
+<button onclick="exportExcel()">Export ke Excel</button>
+</div>
+
+<div class="card">
+<h2>Grafik Cumulative Profit/Loss</h2>
+<canvas id="chartProfit" height="200"></canvas>
+</div>
+
+<script>
+let dataTrading = JSON.parse(localStorage.getItem('tradingData')) || [];
+
+// Hitung profit/loss
+function hitungProfit(entry, exit, lot, posisi){
+    let profit = (exit - entry) * lot * 100000;
+    if(posisi==='Sell') profit = -profit;
+    return profit.toFixed(2);
+}
+
+// Simpan / edit trading
+function simpanTrading(){
+    const editIndex = document.getElementById('editIndex').value;
+    const tgl=document.getElementById('tanggal').value;
+    const jamEntry=document.getElementById('jamEntry').value;
+    const jamExit=document.getElementById('jamExit').value;
+    const pair=document.getElementById('pair').value;
+    const posisi=document.getElementById('posisi').value;
+    const lot=parseFloat(document.getElementById('lot').value);
+    const entryPrice=parseFloat(document.getElementById('entryPrice').value);
+    const exitPrice=parseFloat(document.getElementById('exitPrice').value);
+    const sl=parseFloat(document.getElementById('sl').value);
+    const tp=parseFloat(document.getElementById('tp').value);
+    const catatan=document.getElementById('catatan').value;
+
+    if(!tgl || !jamEntry || !jamExit || !pair || !posisi || !lot || !entryPrice || !exitPrice){
+        alert('Isi semua field wajib!');
+        return;
+    }
+
+    const profit = hitungProfit(entryPrice, exitPrice, lot, posisi);
+    const trading = {tanggal:tgl,jamEntry,jamExit,pair,posisi,lot,entryPrice,exitPrice,sl,tp,profit,catatan};
+
+    if(editIndex===''){
+        dataTrading.push(trading);
+    } else {
+        dataTrading[editIndex]=trading;
+    }
+
+    localStorage.setItem('tradingData',JSON.stringify(dataTrading));
+    clearForm();
+    renderTable();
+    renderChart();
+}
+
+// Clear form
+function clearForm(){
+    document.getElementById('editIndex').value='';
+    document.getElementById('tanggal').value='';
+    document.getElementById('jamEntry').value='';
+    document.getElementById('jamExit').value='';
+    document.getElementById('pair').value='';
+    document.getElementById('posisi').value='Buy';
+    document.getElementById('lot').value='';
+    document.getElementById('entryPrice').value='';
+    document.getElementById('exitPrice').value='';
+    document.getElementById('sl').value='';
+    document.getElementById('tp').value='';
+    document.getElementById('catatan').value='';
+}
+
+// Render tabel
+function renderTable(){
+    const tbody=document.querySelector('#tabelTrading tbody');
+    tbody.innerHTML='';
+    let total=0,win=0,maxDD=0,cum=0;
+    const filterPair=document.getElementById('filterPair').value.toLowerCase();
+    const filterPos=document.getElementById('filterPosisi').value;
+
+    dataTrading.forEach((t,i)=>{
+        if(filterPair && !t.pair.toLowerCase().includes(filterPair)) return;
+        if(filterPos!=='All' && t.posisi!==filterPos) return;
+
+        total+=parseFloat(t.profit);
+        cum += parseFloat(t.profit);
+        maxDD = Math.min(maxDD, cum);
+
+        if(t.profit>0) win++;
+
+        let cls=parseFloat(t.profit)>=0?'profit':'loss';
+
+        // Keterangan SL/TP
+        let sltpText = '';
+        if(t.posisi==='Buy'){
+            if(t.exitPrice>=t.tp) sltpText=`TP ✅ Untung $${t.profit}`;
+            else if(t.exitPrice<=t.sl) sltpText=`SL ❌ Rugi $${t.profit}`;
+            else sltpText=`$${t.profit}`;
+        } else { // Sell
+            if(t.exitPrice<=t.tp) sltpText=`TP ✅ Untung $${t.profit}`;
+            else if(t.exitPrice>=t.sl) sltpText=`SL ❌ Rugi $${t.profit}`;
+            else sltpText=`$${t.profit}`;
+        }
+
+        tbody.innerHTML+=`<tr>
+        <td data-label="No">${i+1}</td>
+        <td data-label="Tanggal">${t.tanggal}</td>
+        <td data-label="Jam Entry">${t.jamEntry}</td>
+        <td data-label="Jam Exit">${t.jamExit}</td>
+        <td data-label="Pair">${t.pair}</td>
+        <td data-label="Posisi">${t.posisi}</td>
+        <td data-label="Lot">${t.lot}</td>
+        <td data-label="Entry">${t.entryPrice}</td>
+        <td data-label="Exit">${t.exitPrice}</td>
+        <td data-label="SL">${t.sl}</td>
+        <td data-label="TP">${t.tp}</td>
+        <td data-label="Profit/Loss" class="${cls}">${sltpText}</td>
+        <td data-label="Catatan">${t.catatan}</td>
+        <td data-label="Aksi">
+        <button onclick="editTrading(${i})">✏️</button>
+        <button onclick="hapusTrading(${i})">❌</button>
+        </td>
+        </tr>`;
+    });
+
+    document.getElementById('totalProfit').innerText='Total Profit: $'+total.toFixed(2);
+    const winRate = dataTrading.length? (win/dataTrading.length*100).toFixed(2):0;
+    document.getElementById('winRate').innerText='Win Rate: '+winRate+'%';
+    const avgProfit = dataTrading.length? (total/dataTrading.length).toFixed(2):0;
+    document.getElementById('avgProfit').innerText='Average Profit per Trade: $'+avgProfit;
+    document.getElementById('maxDrawdown').innerText='Max Drawdown: $'+Math.abs(maxDD.toFixed(2));
+}
+
+// Edit trading
+function editTrading(index){
+    const t = dataTrading[index];
+    document.getElementById('editIndex').value = index;
+    document.getElementById('tanggal').value = t.tanggal;
+    document.getElementById('jamEntry').value = t.jamEntry;
+    document.getElementById('jamExit').value = t.jamExit;
+    document.getElementById('pair').value = t.pair;
+    document.getElementById('posisi').value = t.posisi;
+    document.getElementById('lot').value = t.lot;
+    document.getElementById('entryPrice').value = t.entryPrice;
+    document.getElementById('exitPrice').value = t.exitPrice;
+    document.getElementById('sl').value = t.sl;
+    document.getElementById('tp').value = t.tp;
+    document.getElementById('catatan').value = t.catatan;
+}
+
+// Hapus trading
+function hapusTrading(index){
+    if(confirm('Apakah yakin ingin menghapus trading ini?')){
+        dataTrading.splice(index,1);
+        localStorage.setItem('tradingData',JSON.stringify(dataTrading));
+        renderTable();
+        renderChart();
+    }
+}
+
+// Export Excel
+function exportExcel(){
+    let wb=XLSX.utils.book_new();
+    let ws_data=[['No','Tanggal','Jam Entry','Jam Exit','Pair','Posisi','Lot','Entry','Exit','SL','TP','Profit/Loss','Catatan']];
+    dataTrading.forEach((t,i)=>{ws_data.push([i+1,t.tanggal,t.jamEntry,t.jamExit,t.pair,t.posisi,t.lot,t.entryPrice,t.exitPrice,t.sl,t.tp,t.profit,t.catatan]);});
+    let ws=XLSX.utils.aoa_to_sheet(ws_data);
+    XLSX.utils.book_append_sheet(wb,ws,"TradingJournal");
+    XLSX.writeFile(wb,"TradingJournal.xlsx");
+}
+
+// Grafik Cumulative Profit
+let chart;
+function renderChart(){
+    const ctx=document.getElementById('chartProfit').getContext('2d');
+    const labels=dataTrading.map(t=>t.pair+' '+t.jamEntry);
+    let cumProfit=0;
+    const cumulative = dataTrading.map(t=>cumProfit+=parseFloat(t.profit));
+    if(chart) chart.destroy();
+    chart=new Chart(ctx,{
+        type:'line',
+        data:{labels,datasets:[{label:'Cumulative Profit ($)', data:cumulative, borderColor:'#0d6efd', backgroundColor:'rgba(13,110,253,0.2)', fill:true}]},
+        options:{responsive:true, plugins:{legend:{display:true}}}
+    });
+}
+
+renderTable();
+renderChart();
+</script>
+</body>
+</html>
